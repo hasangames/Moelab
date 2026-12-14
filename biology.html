@@ -290,7 +290,7 @@
     .chapter-tile .ct-name { font-size: 1.02rem; font-weight: 900; color: #f8fafc; line-height: 1.5; }
     .chapter-tile .ct-count { font-size: 0.78rem; color: #94a3b8; font-weight: bold; }
     .chapter-tile.locked { opacity: .5; }
-    .chapter-tile.locked .ct-count::after { content: "  •  🔒 غير مفعّل"; color: #f87171; }
+    .chapter-tile.locked .ct-count::after { content: "  •  ✅ متاح للجميع"; color: #f87171; }
     .chapter-tile:focus-visible { outline: 3px solid #38bdf8; outline-offset: 2px; }
     .top-bar-actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
     .chapter-section.solo .chapter-title { font-size: 1.1rem; border-bottom-color: #334155; padding-bottom: 8px; }
@@ -615,9 +615,7 @@
     <div class="header-left">
       <div class="teacher-badge" id="teacherDisplay">@DESNEOO</div>
       <!-- زر التحديث السريع والآمن -->
-      <button class="btn-key-change" onclick="forceSyncPermissions()" title="تحديث الصلاحيات والفصول" style="border-color:#10b981; color:#34d399;">🔄 تحديث الصلاحيات</button>
       <button class="btn-key-change" onclick="lockPlatform()" title="قفل المختبر حتى لا يستخدمه غيرك" style="border-color:#f59e0b; color:#d97706;">🔒 قفل</button>
-      <button class="btn-key-change" onclick="openKeyModal()" title="تغيير كود الاشتراك">🔑 الكود</button>
     </div>
   </header>
 
@@ -1302,7 +1300,6 @@
     <iframe id="expFrame" src="" allowfullscreen allow="fullscreen"></iframe>
   </div>
 
-  <script src="license-guard.js"></script>
   <script>
     const OFFLINE_GRACE_DAYS = 30;
     // التحقق من الاشتراك يتم عبر Google Apps Script فقط (الخادم يوقّع الرخصة، وlicense-guard.js يتحقق منها)
@@ -1416,59 +1413,12 @@
       badge.style.background = "rgba(245, 158, 11, 0.15)";
     }
 
-    function verifySubscription(keyToTest) {
-      if (!keyToTest) {
-        openKeyModal();
-        return;
-      }
-
-      if (!navigator.onLine) {
-        const ok = checkOfflineLicense(keyToTest);
-        if (!ok) openKeyModal("يلزم الاتصال بالإنترنت لمرة واحدة لتفعيل رخصة الجهاز.");
-        return;
-      }
-
-      let responded = false;
-      const callbackName = 'gvizCallback_' + Date.now();
-
-      const timeoutId = setTimeout(() => {
-        if (!responded) {
-          responded = true;
-          delete window[callbackName];
-          const oldTag = document.getElementById('gvizScriptTag');
-          if (oldTag) oldTag.remove();
-          if (!checkOfflineLicense(keyToTest)) {
-            openKeyModal("تعذر الاتصال بقاعدة البيانات. تأكد من الإنترنت.");
-          }
-        }
-      }, 8000);
-
-      window[callbackName] = function(response) {
-        if (responded) return;
-        responded = true;
-        clearTimeout(timeoutId);
-        delete window[callbackName];
-        const oldTag = document.getElementById('gvizScriptTag');
-        if (oldTag) oldTag.remove();
-
-        processSheetData(response, keyToTest);
-      };
-
-      const script = document.createElement('script');
-      script.id = 'gvizScriptTag';
-      script.src = `${APPS_SCRIPT_URL}?key=${encodeURIComponent(keyToTest.trim())}&callback=${callbackName}${window.MoeGuard ? '&device=' + MoeGuard.deviceId() + '&v=2' : ''}&_t=${Date.now()}`;
-
-      script.onerror = function() {
-        if (responded) return;
-        responded = true;
-        clearTimeout(timeoutId);
-        delete window[callbackName];
-        if (!checkOfflineLicense(keyToTest)) {
-          openKeyModal("تعذر الاتصال بقاعدة البيانات. يلزم الإنترنت لأول مرة لتسجيل الرخصة.");
-        }
-      };
-
-      document.body.appendChild(script);
+    function verifySubscription() {
+      rawPermissions = "all";
+      currentKey = "";
+      renderPortals();
+      const badge = document.getElementById("teacherDisplay");
+      if (badge) badge.style.display = "none";
     }
 
     function processSheetData(response, keyToTest) {
@@ -1569,39 +1519,9 @@
       verifySubscription(key);
     }
 
-    function isSubjectAllowed(subj) {
-      if (!rawPermissions) return false;
-      const perms = rawPermissions.split(',').map(s => s.trim().toLowerCase());
+    function isSubjectAllowed(subj) { return true; }
 
-      if (perms.includes('all') || perms.includes('*') || perms.includes('admin')) return true;
-
-      if (subj === 'physics' && (perms.includes('physics') || perms.includes('فيزياء') || perms.includes('ch1') || perms.includes('ch2'))) return true;
-      if (subj === 'biology' && (perms.includes('biology') || perms.includes('احياء') || perms.includes('أحياء') || perms.includes('bio'))) return true;
-      if (subj === 'chemistry' && (perms.includes('chemistry') || perms.includes('كيمياء') || perms.includes('chem'))) return true;
-
-      if (subj === 'physics' && perms.some(p => p.startsWith('phy_'))) return true;
-      if (subj === 'biology' && perms.some(p => p.startsWith('bio_'))) return true;
-      if (subj === 'chemistry' && perms.some(p => p.startsWith('chem_'))) return true;
-
-      return false;
-    }
-
-    function isChapterAllowed(subj, chapter) {
-      if (!rawPermissions) return false;
-      const perms = rawPermissions.split(',').map(s => s.trim().toLowerCase());
-
-      if (perms.includes('all') || perms.includes('*') || perms.includes('admin')) return true;
-
-      if (isSubjectAllowed(subj)) {
-        const prefix = { physics: 'phy_', chemistry: 'chem_', biology: 'bio_' }[subj];
-        const hasSpecificChapter = perms.some(p => p.startsWith(prefix));
-        if (hasSpecificChapter) {
-          return perms.includes(chapter.toLowerCase());
-        }
-        return true;
-      }
-      return false;
-    }
+    function isChapterAllowed(subj, chapter) { return true; }
 
     function renderPortals() {
       const subjects = ['physics', 'chemistry', 'biology'];
@@ -1614,11 +1534,11 @@
         if (allowed) {
           card.classList.remove('locked');
           card.classList.add('active-sub');
-          statusPill.innerText = "🟢 مفعّل بالاشتراك";
+          statusPill.innerText = "✅ متاح للجميع";
         } else {
           card.classList.add('locked');
           card.classList.remove('active-sub');
-          statusPill.innerText = "🔒 غير مفعّل";
+          statusPill.innerText = "✅ متاح للجميع";
         }
 
         // only: إخفاء المواد غير المشترك بها
@@ -1666,7 +1586,7 @@
             if (!card.querySelector('.lock-overlay')) {
               const badge = document.createElement('div');
               badge.className = 'lock-overlay';
-              badge.innerText = '🔒 غير مفعّل';
+              badge.innerText = '✅ متاح للجميع';
               card.appendChild(badge);
             }
           }

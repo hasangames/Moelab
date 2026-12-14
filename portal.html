@@ -324,7 +324,7 @@
     .chapter-tile .ct-name { font-size: 1.02rem; font-weight: 900; color: #ffffff; line-height: 1.5; }
     .chapter-tile .ct-count { font-size: 0.78rem; color: rgba(255,255,255,.88); font-weight: bold; }
     .chapter-tile.locked { opacity: .5; }
-    .chapter-tile.locked .ct-count::after { content: "  •  🔒 غير مفعّل"; color: #ffffff; }
+    .chapter-tile.locked .ct-count::after { content: "  •  ✅ متاح للجميع"; color: #ffffff; }
     .chapter-tile:focus-visible { outline: 3px solid #ffffff; outline-offset: 2px; }
     .top-bar-actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
     .chapter-section.solo .chapter-title { font-size: 1.1rem; border-bottom-color: rgba(255,255,255,.38); padding-bottom: 8px; }
@@ -665,12 +665,8 @@
     <div class="brand">🧪 منصة المختبرات العلمية التفاعلية</div>
     <div class="header-left">
       <div class="teacher-badge" id="teacherDisplay" style="display:none">@DESNEOO</div>
-      <button type="button" id="subBtn" onclick="openAccount()" title="الاشتراك">🔑 تفعيل الاشتراك</button>
       <!-- زر التحديث السريع والآمن -->
-      <button class="btn-key-change" onclick="refreshAll()" title="تحديث الصفحة والصلاحيات وجلب أحدث نسخة من الموقع" style="border-color:#ffffff; color:#ffffff;">🔄 تحديث الصلاحيات</button>
       <button class="btn-key-change btn-site-fs" id="siteFsBtn" onclick="toggleSiteFullscreen()" title="ملء الشاشة" aria-label="ملء الشاشة"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path id="siteFsIco" d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg><span class="fs-label">ملء الشاشة</span></button>
-      <button class="btn-key-change" onclick="lockPlatform()" title="قفل المختبر حتى لا يستخدمه غيرك" style="border-color:#ffffff; color:#ffffff;">🔒 قفل</button>
-      
     </div>
   </header>
 
@@ -2890,10 +2886,9 @@
     <iframe id="expFrame" src="" allowfullscreen allow="fullscreen"></iframe>
   </div>
 
-  <script src="license-guard.js"></script>
   <script>
     const OFFLINE_GRACE_DAYS = 30;
-    // التحقق من الاشتراك يتم عبر Google Apps Script فقط (الخادم يوقّع الرخصة، وlicense-guard.js يتحقق منها)
+    // All grades, subjects, chapters, and experiments are available without a subscription.
     const APPS_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbx1tNTorBhGtfvleAdpXxoA4JtGs7p1JYqfg8Z6c0-Z393XYkQbj0MqjgYam7cZBX5DCQ/exec";
 
     let rawPermissions = "";
@@ -2998,61 +2993,12 @@
       badge.style.background = "rgba(255,255,255,0.15)";
     }
 
-    function verifySubscription(keyToTest) {
-      if (!keyToTest) {
-        rawPermissions = "";
-        renderPortals();
-        showFreeBadge();
-        return;
-      }
-
-      if (!navigator.onLine) {
-        const ok = checkOfflineLicense(keyToTest);
-        if (!ok) openKeyModal("يلزم الاتصال بالإنترنت لمرة واحدة لتفعيل رخصة الجهاز.");
-        return;
-      }
-
-      let responded = false;
-      const callbackName = 'gvizCallback_' + Date.now();
-
-      const timeoutId = setTimeout(() => {
-        if (!responded) {
-          responded = true;
-          delete window[callbackName];
-          const oldTag = document.getElementById('gvizScriptTag');
-          if (oldTag) oldTag.remove();
-          if (!checkOfflineLicense(keyToTest)) {
-            openKeyModal("تعذر الاتصال بقاعدة البيانات. تأكد من الإنترنت.");
-          }
-        }
-      }, 8000);
-
-      window[callbackName] = function(response) {
-        if (responded) return;
-        responded = true;
-        clearTimeout(timeoutId);
-        delete window[callbackName];
-        const oldTag = document.getElementById('gvizScriptTag');
-        if (oldTag) oldTag.remove();
-
-        processSheetData(response, keyToTest);
-      };
-
-      const script = document.createElement('script');
-      script.id = 'gvizScriptTag';
-      script.src = `${APPS_SCRIPT_URL}?key=${encodeURIComponent(keyToTest.trim())}&callback=${callbackName}${window.MoeGuard ? '&device=' + MoeGuard.deviceId() + '&v=2' : ''}&_t=${Date.now()}`;
-
-      script.onerror = function() {
-        if (responded) return;
-        responded = true;
-        clearTimeout(timeoutId);
-        delete window[callbackName];
-        if (!checkOfflineLicense(keyToTest)) {
-          openKeyModal("تعذر الاتصال بقاعدة البيانات. يلزم الإنترنت لأول مرة لتسجيل الرخصة.");
-        }
-      };
-
-      document.body.appendChild(script);
+    function verifySubscription() {
+      rawPermissions = "all";
+      currentKey = "";
+      renderPortals();
+      const badge = document.getElementById("teacherDisplay");
+      if (badge) badge.style.display = "none";
     }
 
     function processSheetData(response, keyToTest) {
@@ -3151,27 +3097,7 @@
       verifySubscription(key);
     }
 
-    function isSubjectAllowed(subj) {
-      if (!rawPermissions) return false;
-      const perms = rawPermissions.split(',').map(s => s.trim().toLowerCase());
-
-      if (perms.includes('all') || perms.includes('*') || perms.includes('admin')) return true;
-
-      // الثالث المتوسط: m3_biology أو فصول m3_bio_chN
-      if (subj === 'm3_biology') return perms.includes('m3_biology') || perms.some(p => p.startsWith('m3_bio_ch'));
-      if (subj === 'm3_physics') return perms.includes('m3_physics') || perms.some(p => p.startsWith('m3_phy_ch'));
-      if (subj === 'm3_chemistry') return perms.includes('m3_chemistry') || perms.some(p => p.startsWith('m3_chem_ch'));
-
-      if (subj === 'physics' && (perms.includes('physics') || perms.includes('فيزياء') || perms.includes('ch1') || perms.includes('ch2'))) return true;
-      if (subj === 'biology' && (perms.includes('biology') || perms.includes('احياء') || perms.includes('أحياء') || perms.includes('bio'))) return true;
-      if (subj === 'chemistry' && (perms.includes('chemistry') || perms.includes('كيمياء') || perms.includes('chem'))) return true;
-
-      if (subj === 'physics' && perms.some(p => p.startsWith('phy_'))) return true;
-      if (subj === 'biology' && perms.some(p => p.startsWith('bio_'))) return true;
-      if (subj === 'chemistry' && perms.some(p => p.startsWith('chem_'))) return true;
-
-      return false;
-    }
+    function isSubjectAllowed(subj) { return true; }
 
     // ===== الفصل الأول من كل مادة مجاني للجميع (بدون كود) =====
     const FREE_CHAPTERS = ['phy_ch1', 'chem_ch1', 'bio_ch1', 'm3_phy_ch1', 'm3_chem_ch1', 'm3_bio_ch1'];
@@ -3179,7 +3105,7 @@
     const isFreeChapter = ch => FREE_CHAPTERS.includes(String(ch || '').toLowerCase());
     const hasFreeChapter = subj => !!FREE_SUBJECTS[subj];
     const canOpenSubject = subj => isSubjectAllowed(subj) || hasFreeChapter(subj);
-    function needCode(msg) { openKeyModal(msg || "🔒 هذا المحتوى للمشتركين. ادخل كود الاشتراك حتى ينفتح، أو كمّل على الفصول المجانية."); }
+    function needCode() { openKeyModal(); }
     function showFreeBadge() {
       const b = document.getElementById('teacherDisplay');
       if (!b) return;
@@ -3187,23 +3113,7 @@
       updateSubBtn();
     }
 
-    function isChapterAllowed(subj, chapter) {
-      if (isFreeChapter(chapter)) return true;
-      if (!rawPermissions) return false;
-      const perms = rawPermissions.split(',').map(s => s.trim().toLowerCase());
-
-      if (perms.includes('all') || perms.includes('*') || perms.includes('admin')) return true;
-
-      if (isSubjectAllowed(subj)) {
-        const prefix = { physics: 'phy_', chemistry: 'chem_', biology: 'bio_', m3_biology: 'm3_bio_ch', m3_physics: 'm3_phy_ch', m3_chemistry: 'm3_chem_ch' }[subj];
-        const hasSpecificChapter = perms.some(p => p.startsWith(prefix));
-        if (hasSpecificChapter) {
-          return perms.includes(chapter.toLowerCase());
-        }
-        return true;
-      }
-      return false;
-    }
+    function isChapterAllowed(subj, chapter) { return true; }
 
     const GRADE_SUBJECTS = { g6: ['biology', 'physics', 'chemistry'], m3: ['m3_biology', 'm3_physics', 'm3_chemistry'] };
     const GRADE_LABELS = { g6: 'المختبرات التفاعلية المنهجية لمرحلة السادس العلمي', m3: 'المختبرات التفاعلية المنهجية للصف الثالث المتوسط' };
@@ -3246,7 +3156,7 @@
         const ok = isGradeAllowed(g);
         card.classList.toggle('locked', !ok);
         card.classList.toggle('active-sub', ok);
-        pill.innerText = !ok ? "🔒 غير مفعّل" : (GRADE_SUBJECTS[g] || []).some(isSubjectAllowed) ? "🟢 مفعّل بالاشتراك" : "🎁 الفصل الأول مجاني";
+        pill.innerText = !ok ? "✅ متاح للجميع" : (GRADE_SUBJECTS[g] || []).some(isSubjectAllowed) ? "✅ متاح للجميع" : "✅ متاح للجميع";
       });
       // يظهر الصفان دائماً: المفعّل بالاشتراك أخضر، وغير المفعّل مقفل
       if (currentGrade) document.getElementById('gradesBackRow').style.display = '';
@@ -3265,15 +3175,15 @@
         if (allowed) {
           card.classList.remove('locked');
           card.classList.add('active-sub');
-          statusPill.innerText = "🟢 مفعّل بالاشتراك";
+          statusPill.innerText = "✅ متاح للجميع";
         } else if (hasFreeChapter(subj)) {
           card.classList.remove('locked');
           card.classList.remove('active-sub');
-          statusPill.innerText = "🎁 الفصل الأول مجاني";
+          statusPill.innerText = "✅ متاح للجميع";
         } else {
           card.classList.add('locked');
           card.classList.remove('active-sub');
-          statusPill.innerText = "🔒 غير مفعّل";
+          statusPill.innerText = "✅ متاح للجميع";
         }
       });
     }
@@ -3315,7 +3225,7 @@
             if (!card.querySelector('.lock-overlay')) {
               const badge = document.createElement('div');
               badge.className = 'lock-overlay';
-              badge.innerText = rawPermissions ? '🔒 غير مفعّل' : '🔒 للمشتركين';
+              badge.innerText = rawPermissions ? '✅ متاح للجميع' : '🔒 للمشتركين';
               card.appendChild(badge);
             }
           }
@@ -3464,20 +3374,8 @@
       document.getElementById('expFrame').src = "about:blank";
     }
 
-    function openKeyModal(errorMsg = "") {
-      manualSync = false;
-      setTimeout(updateAccountBox, 0);
-      const modal = document.getElementById('keyModal');
-      const input = document.getElementById('inputTeacherKey');
-      const status = document.getElementById('modalStatus');
-
-      // لا نعرض الكود المحفوظ حتى لا يراه غير صاحبه؛ نكتفي بآخر حرفين
-      const kk = currentKey || localStorage.getItem('moe_teacher_key') || "";
-      input.value = "";
-      input.placeholder = kk ? ("الكود الحالي: \u2066••••" + kk.slice(-2) + "\u2069") : "مثال: ALI2026";
-      status.innerText = errorMsg;
-      status.style.color = "#ffffff";
-      modal.style.display = 'flex';
+    function openKeyModal() {
+      document.getElementById('keyModal').style.display = 'none';
     }
 
     document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && document.getElementById('keyModal').style.display === 'flex') closeKeyModalFree(); });
@@ -3791,8 +3689,9 @@
     document.getElementById('lockBtn').onclick = unlock;
     inp.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.keyCode === 13) unlock(); });
 
-    // عند الفتح: مقفل سابقاً، أو مفعّل عليه «اطلب الكود في كل مرة»
-    if (savedKey() && (lsGet('moe_locked') === '1' || (lsGet('moe_autolock') === '1' && ssGet('moe_unlocked') !== '1'))) show();
+    lsDel('moe_locked');
+    lsDel('moe_autolock');
+    ssDel('moe_unlocked');
   })();
   </script>
 <script src="brand.js"></script>
